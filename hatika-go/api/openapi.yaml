@@ -1,0 +1,485 @@
+openapi: 3.0.3
+info:
+  title: HatiKaGo API
+  version: "1.0.0"
+  description: >-
+    Multi-tenant API template. Web clients use /api/v1/web/auth (refresh token in an httpOnly
+    cookie, Origin header required). Mobile clients use /api/v1/mobile/auth (refresh token in the
+    body, X-App-Version checked). All other endpoints take the access token as a Bearer header.
+
+security:
+  - bearer: []
+
+paths:
+  /healthz:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+  /readyz:
+    get:
+      summary: Readiness (database ping)
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/config:
+    get:
+      summary: Public client configuration
+      security: []
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [min_app_version]
+                properties:
+                  min_app_version: { type: string }
+
+  /api/v1/web/auth/register:
+    post:
+      summary: Create a tenant and its first admin (web)
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Origin" }]
+      requestBody: { $ref: "#/components/requestBodies/Register" }
+      responses:
+        "201": { $ref: "#/components/responses/Session" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/web/auth/login:
+    post:
+      summary: Log in (web)
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Origin" }]
+      requestBody: { $ref: "#/components/requestBodies/Login" }
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/web/auth/refresh:
+    post:
+      summary: Rotate the refresh token cookie
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Origin" }]
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/web/auth/logout:
+    post:
+      summary: Revoke the cookie's token family
+      security: []
+      parameters: [{ $ref: "#/components/parameters/Origin" }]
+      responses:
+        "204": { description: Logged out }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/v1/mobile/auth/register:
+    post:
+      summary: Create a tenant and its first admin (mobile)
+      security: []
+      parameters: [{ $ref: "#/components/parameters/AppVersion" }]
+      requestBody: { $ref: "#/components/requestBodies/Register" }
+      responses:
+        "201": { $ref: "#/components/responses/Session" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/auth/login:
+    post:
+      summary: Log in (mobile)
+      security: []
+      parameters: [{ $ref: "#/components/parameters/AppVersion" }]
+      requestBody: { $ref: "#/components/requestBodies/Login" }
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/auth/refresh:
+    post:
+      summary: Rotate the refresh token
+      security: []
+      parameters: [{ $ref: "#/components/parameters/AppVersion" }]
+      requestBody: { $ref: "#/components/requestBodies/Refresh" }
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/auth/logout:
+    post:
+      summary: Revoke the token family
+      security: []
+      parameters: [{ $ref: "#/components/parameters/AppVersion" }]
+      requestBody: { $ref: "#/components/requestBodies/Refresh" }
+      responses:
+        "204": { description: Logged out }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/mobile/devices:
+    put:
+      summary: Register or update the current device (mobile sessions only)
+      parameters: [{ $ref: "#/components/parameters/AppVersion" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, platform]
+              properties:
+                device_id: { type: string, maxLength: 100 }
+                platform: { type: string, enum: [ios, android] }
+                push_token: { type: string, maxLength: 512 }
+      responses:
+        "204": { description: Saved }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/v1/auth/logout-all:
+    post:
+      summary: Revoke every refresh token of the caller
+      responses:
+        "204": { description: Logged out everywhere }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/me:
+    get:
+      summary: Current user, tenant and permissions
+      responses:
+        "200":
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Profile" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete the account (the last member also deletes the tenant)
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/me/export:
+    get:
+      summary: Export the caller's data
+      responses:
+        "200":
+          description: Export
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Export" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/v1/roles:
+    get:
+      summary: Roles of the tenant (roles.read)
+      responses:
+        "200":
+          description: Roles
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [name, permissions]
+                      properties:
+                        name: { type: string }
+                        permissions: { type: array, items: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users:
+    get:
+      summary: Members of the tenant (users.read)
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: Page of users
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/User" } }
+                  next_cursor: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      summary: Add a member to the tenant (users.manage)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, name, password]
+              properties:
+                email: { type: string, maxLength: 254 }
+                name: { type: string, maxLength: 100 }
+                password: { type: string, description: 8 to 72 bytes }
+                role: { type: string, maxLength: 50, description: Defaults to user }
+      responses:
+        "201": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/{id}/role:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    put:
+      summary: Change a member's role (users.manage)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, maxLength: 50 }
+      responses:
+        "200": { $ref: "#/components/responses/User" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/users/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    delete:
+      summary: Remove a member (users.manage)
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+
+  /api/v1/projects:
+    get:
+      summary: Projects of the tenant, newest first (projects.read)
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { name: name, in: query, schema: { type: string }, description: Substring filter }
+        - { name: code, in: query, schema: { type: string }, description: Substring filter }
+      responses:
+        "200":
+          description: Page of projects
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, next_cursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Project" } }
+                  next_cursor: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      summary: Create a project (projects.write)
+      requestBody: { $ref: "#/components/requestBodies/Project" }
+      responses:
+        "201": { $ref: "#/components/responses/Project" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/projects/{id}:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      summary: One project (projects.read)
+      responses:
+        "200": { $ref: "#/components/responses/Project" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      summary: Replace a project (projects.write)
+      requestBody: { $ref: "#/components/requestBodies/Project" }
+      responses:
+        "200": { $ref: "#/components/responses/Project" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Soft delete a project (projects.delete)
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    ID: { name: id, in: path, required: true, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Origin:
+      name: Origin
+      in: header
+      description: Must be listed in CORS_ALLOWED_ORIGINS. Browsers send it themselves.
+      schema: { type: string }
+    AppVersion:
+      name: X-App-Version
+      in: header
+      description: Required when the server sets MIN_APP_VERSION.
+      schema: { type: string }
+
+  requestBodies:
+    Register:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [tenant_name, name, email, password]
+            properties:
+              tenant_name: { type: string, maxLength: 100 }
+              name: { type: string, maxLength: 100 }
+              email: { type: string, maxLength: 254 }
+              password: { type: string, description: 8 to 72 bytes }
+              device_model: { type: string, maxLength: 100 }
+              device_os: { type: string, maxLength: 100 }
+    Login:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, password]
+            properties:
+              email: { type: string, maxLength: 254 }
+              password: { type: string, maxLength: 200 }
+              device_model: { type: string, maxLength: 100 }
+              device_os: { type: string, maxLength: 100 }
+    Refresh:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [refresh_token]
+            properties:
+              refresh_token: { type: string, maxLength: 200 }
+              device_model: { type: string, maxLength: 100 }
+              device_os: { type: string, maxLength: 100 }
+    Project:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name, code]
+            properties:
+              name: { type: string, maxLength: 200 }
+              code: { type: string, maxLength: 50 }
+              description: { type: string, maxLength: 2000 }
+
+  responses:
+    Status:
+      description: Status
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [status]
+            properties:
+              status: { type: string }
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Session:
+      description: Tokens and user
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Session" }
+    User:
+      description: User
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/User" }
+    Project:
+      description: Project
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Project" }
+
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: object, additionalProperties: { type: string } }
+            request_id: { type: string }
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, role, created_at]
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string }
+        created_at: { type: string, format: date-time }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [access_token, token_type, expires_in, user]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer }
+        refresh_token: { type: string, description: Mobile only }
+        refresh_expires_in: { type: integer, description: Mobile only }
+        user: { $ref: "#/components/schemas/User" }
+    Profile:
+      type: object
+      additionalProperties: false
+      required: [user, tenant, permissions]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        tenant:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        permissions: { type: array, items: { type: string } }
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, name, code, description, created_at, updated_at]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+        description: { type: string }
+        created_by: { type: string }
+        updated_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Export:
+      type: object
+      additionalProperties: false
+      required: [profile, projects, devices, events]
+      properties:
+        profile: { $ref: "#/components/schemas/Profile" }
+        projects: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        devices:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [device_id, platform, last_seen_at]
+            properties:
+              device_id: { type: string }
+              platform: { type: string }
+              last_seen_at: { type: string, format: date-time }
+        events:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [event, ip, user_agent, created_at]
+            properties:
+              event: { type: string }
+              ip: { type: string }
+              user_agent: { type: string }
+              created_at: { type: string, format: date-time }
